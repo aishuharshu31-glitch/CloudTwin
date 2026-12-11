@@ -2,8 +2,7 @@
 import json
 from datetime import datetime
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from ..database.connection import get_db
+from ..database.repository import RecordRepository, get_repository
 from ..database.models import FailureRecord
 from ..models.schemas import FailureRequest, FailureResponse
 from ..services.failure_simulator import simulate_failure
@@ -13,7 +12,7 @@ router = APIRouter(prefix="/failure", tags=["Failure Simulator"])
 
 
 @router.post("/simulate", response_model=FailureResponse)
-def run_failure_simulation(req: FailureRequest, db: Session = Depends(get_db)) -> FailureResponse:
+def run_failure_simulation(req: FailureRequest, repo: RecordRepository = Depends(get_repository)) -> FailureResponse:
     """Injects faults into cloud architecture and simulates cascading effects and recovery."""
     result = simulate_failure(req)
 
@@ -28,7 +27,6 @@ def run_failure_simulation(req: FailureRequest, db: Session = Depends(get_db)) -
         timeline_json=json.dumps(result.timeline_steps),
         created_at=datetime.utcnow(),
     )
-    db.add(record)
-    db.commit()
+    repo.add(record)
 
     return result

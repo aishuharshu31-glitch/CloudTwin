@@ -39,14 +39,13 @@ The algorithms and route-level persistence are implemented in the existing servi
 ## Gaps and limitations
 
 - No actual AWS integration, AWS deployment configuration, account identity check, or provider metrics.
-- `GET /api/health` currently reports “SQLite Connected” unconditionally rather than checking the database.
-- The application has no interactive graph editor or architecture CRUD API for user-designed node/edge diagrams.
+- `GET /api/health` checks database connectivity, but reports local database state only; it does not verify AWS service health.
+- The visual Architecture Studio persists its custom diagrams in browser local storage; those diagrams do not yet have a backend CRUD API.
 - Cost values are model estimates; no versioned AWS price source/date is displayed.
 - Current database abstraction cannot provide DynamoDB semantics (key design, pagination, conditional writes, migration) by changing a URL alone.
-- Current nav omits separate performance analytics, infrastructure designer, AWS center, and settings.
 - CORS methods are restrictive by default, but allowed origins are configurable; production must set exact origins.
 - Baseline seeding means an empty local database is not an empty-state demonstration.
-- AWS CLI is not installed in the inspected environment. Therefore `aws sts get-caller-identity` could not be run. No credentials were requested or printed.
+- The earlier AWS preflight report recorded a successful CLI check as root; the current execution environment has no AWS CLI, so account state could not be rechecked for this preparation.
 
 ## Proposed target architecture (not deployed)
 
@@ -63,13 +62,13 @@ Keep SQLite for local development. Add a persistence interface before using Dyna
 
 ## Implementation sequence
 
-1. Preserve current routes and simulation services; improve product navigation and implement missing pages only when backed by functioning data.
-2. Make health and cloud-provider status reflect actual configuration and checks.
-3. Add Lambda packaging and AWS persistence as explicit production adapters while keeping local SQLite.
+1. Preserve current routes, simulation services, and approved UI behavior.
+2. Keep runtime health and cloud-provider status truthful about local checks versus AWS verification.
+3. Implement and validate durable AWS persistence and authentication before adding Lambda packaging; keep local SQLite as the local adapter.
 4. Add migration tooling and deployment templates with least-privilege roles.
 5. Run local checks, then perform a read-only AWS preflight after AWS CLI authentication is available.
 6. Present a resource/cost/eligibility plan and wait for explicit approval before creating resources.
 
 ## Account safety gate
 
-The stated AWS account activation/expiry dates and credit amount are user-provided context, not independently verified billing entitlements. Credits do not guarantee service eligibility or zero charges. The AWS CLI is currently absent; no STS identity is verified, and no deployment or account mutation has occurred. The existing budget must not be edited.
+The earlier AWS preflight snapshot reported Free Plan status, credit balance, region, and root CLI identity; those are dated observations, not current entitlements. Credits do not guarantee service eligibility or zero charges. The AWS CLI is absent from the current execution environment, and no account settings were rechecked. No deployment or account mutation has occurred. The existing budget must not be edited.

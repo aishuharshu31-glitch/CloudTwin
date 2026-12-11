@@ -227,9 +227,11 @@ docker-compose up --build -d
 
 ## 10. AWS Cloud Center and deployment status
 
+For preparation outcomes, see [AWS_DEPLOYMENT_REPORT.md](AWS_DEPLOYMENT_REPORT.md) and [PROJECT_IMPLEMENTATION_REPORT.md](PROJECT_IMPLEMENTATION_REPORT.md).
+
 The AWS Cloud Center reports runtime configuration and labels AWS identity, metrics, and DynamoDB connectivity as unverified unless actually checked. The current project has **not been deployed to AWS**. The current persistence implementation is still SQLAlchemy/SQLite; setting a DynamoDB table name does not switch the database adapter. No AWS resources have been created by this project work.
 
-AWS CLI was not installed in the environment inspected for this upgrade, so `aws sts get-caller-identity` could not be run. Install AWS CLI v2 and authenticate locally using an approved method before a read-only preflight. Never send credentials in chat. Review [AWS_DEPLOYMENT_GUIDE.md](AWS_DEPLOYMENT_GUIDE.md) and [AWS_FREE_PLAN_SAFETY.md](AWS_FREE_PLAN_SAFETY.md). A resource and cost plan must be explicitly approved before provisioning; credits do not guarantee eligibility or zero charges, and the existing budget must remain unchanged.
+`amplify.yml` prepares the React/Vite frontend for Amplify monorepo builds. Configure `VITE_API_BASE_URL` to the deployed API's public `/api` URL in the Amplify app settings; the default `/api` path is for local Vite proxy development. Do not put secrets in Vite variables. Amplify hosting is not connected and no production API URL exists. The previous [AWS_PREFLIGHT_REPORT.md](AWS_PREFLIGHT_REPORT.md) is a dated snapshot that identified root as the CLI principal; the AWS CLI is unavailable in the current execution environment. Do not deploy with root. A fresh non-root read-only preflight and a specific approved resource/cost plan are required before provisioning.
 
 Additional project documents:
 

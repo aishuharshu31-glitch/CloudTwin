@@ -2,8 +2,7 @@
 import json
 from datetime import datetime
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from ..database.connection import get_db
+from ..database.repository import RecordRepository, get_repository
 from ..database.models import ScalingRecord
 from ..models.schemas import ScalingRequest, ScalingResponse
 from ..services.autoscaling_engine import evaluate_autoscaling
@@ -13,7 +12,7 @@ router = APIRouter(prefix="/scaling", tags=["Auto-Scaling"])
 
 
 @router.post("/recommend", response_model=ScalingResponse)
-def get_scaling_recommendation(req: ScalingRequest, db: Session = Depends(get_db)) -> ScalingResponse:
+def get_scaling_recommendation(req: ScalingRequest, repo: RecordRepository = Depends(get_repository)) -> ScalingResponse:
     """Evaluates utilization metrics and calculates scaling decisions with cost deltas."""
     result = evaluate_autoscaling(req)
 
@@ -29,7 +28,6 @@ def get_scaling_recommendation(req: ScalingRequest, db: Session = Depends(get_db
         details=json.dumps(result.model_dump()),
         created_at=datetime.utcnow(),
     )
-    db.add(record)
-    db.commit()
+    repo.add(record)
 
     return result

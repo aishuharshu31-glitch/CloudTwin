@@ -5,14 +5,17 @@ Main FastAPI application module with secure CORS configuration and structured lo
 import os
 import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, JSONResponse
 
 from .database.connection import init_db, SessionLocal
+from .database.repository import RepositoryError, validate_database_runtime
+from .security.auth import require_authenticated_user, validate_auth_runtime
+from .security.middleware import RequestSizeLimitMiddleware
 from .services.sample_data import seed_sample_data_if_empty
 
-from .routes.dashboard import router as dashboard_router
+from .routes.dashboard import router as dashboard_router, health_router
 from .routes.simulation import router as simulation_router
 from .routes.architecture import router as architecture_router
 from .routes.scaling import router as scaling_router
@@ -32,19 +35,23 @@ logger = logging.getLogger("cloudtwin")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initializes tables and seeds demo data on application startup."""
-    logger.info("Initializing SQLite database tables...")
+    validate_auth_runtime()
+    validate_database_runtime()
+    logger.info("Initializing the configured local database...")
     init_db()
-    db = SessionLocal()
-    try:
-        logger.info("Verifying and seeding initial baseline data if needed...")
-        seed_sample_data_if_empty(db)
-    finally:
-        db.close()
+    if os.getenv("SEED_DEMO_DATA", "true").strip().lower() in {"1", "true", "yes"}:
+        db = SessionLocal()
+        try:
+            logger.info("Verifying and seeding initial baseline data if needed...")
+            seed_sample_data_if_empty(db)
+        finally:
+            db.close()
     logger.info("CloudTwin backend successfully started.")
     yield
     logger.info("CloudTwin backend shutting down.")
 
 
+is_production = os.getenv("APP_ENV", "local").strip().lower() in {"production", "prod"} or bool(os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
 app = FastAPI(
     title="CloudTwin API",
     description="Intelligent Cloud Architecture & Resource Optimization Platform API. "
@@ -52,8 +59,8 @@ app = FastAPI(
                 "compute cloud cost models, and run chaos engineering failure scenarios.",
     version="1.0.0",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url=None if is_production else "/docs",
+    redoc_url=None if is_production else "/redoc",
 )
 
 # Secure CORS: Configurable origins without wildcard credentials vulnerability
@@ -63,45 +70,37 @@ raw_origins = os.getenv(
 )
 allowed_origins = [orig.strip() for orig in raw_origins.split(",") if orig.strip()]
 
+app.add_middleware(RequestSizeLimitMiddleware, max_body_size=1 * 1024 * 1024)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
-# Request size validation: Reject payloads exceeding 1MB (HTTP 413)
-MAX_REQUEST_BODY_SIZE = 1 * 1024 * 1024  # 1 MB
+# Public health is intentionally separate; application/data routes require auth in Cognito mode.
+app.include_router(health_router, prefix="/api")
+protected = [Depends(require_authenticated_user)]
+app.include_router(dashboard_router, prefix="/api", dependencies=protected)
+app.include_router(simulation_router, prefix="/api", dependencies=protected)
+app.include_router(architecture_router, prefix="/api", dependencies=protected)
+app.include_router(scaling_router, prefix="/api", dependencies=protected)
+app.include_router(cost_router, prefix="/api", dependencies=protected)
+app.include_router(failure_router, prefix="/api", dependencies=protected)
+app.include_router(migration_router, prefix="/api", dependencies=protected)
+app.include_router(history_router, prefix="/api", dependencies=protected)
 
 
-@app.middleware("http")
-async def limit_request_body_size(request: Request, call_next):
-    """Enforces incoming request size limits to guard against oversized payload denial of service."""
-    content_length = request.headers.get("content-length")
-    if content_length:
-        try:
-            if int(content_length) > MAX_REQUEST_BODY_SIZE:
-                return JSONResponse(
-                    status_code=413,
-                    content={"detail": "Request payload exceeds maximum permitted size of 1MB."}
-                )
-        except ValueError:
-            pass
-    return await call_next(request)
-
-# Register API routers with /api prefix
-app.include_router(dashboard_router, prefix="/api")
-app.include_router(simulation_router, prefix="/api")
-app.include_router(architecture_router, prefix="/api")
-app.include_router(scaling_router, prefix="/api")
-app.include_router(cost_router, prefix="/api")
-app.include_router(failure_router, prefix="/api")
-app.include_router(migration_router, prefix="/api")
-app.include_router(history_router, prefix="/api")
+@app.exception_handler(RepositoryError)
+async def repository_error_handler(request: Request, exc: RepositoryError):
+    logger.error("Persistence operation failed for %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=503, content={"detail": "CloudTwin persistence is temporarily unavailable"})
 
 
 @app.get("/", include_in_schema=False)
 def root_redirect():
     """Redirect root path to interactive Swagger documentation."""
+    if is_production:
+        return {"service": "CloudTwin API", "status": "running"}
     return RedirectResponse(url="/docs")

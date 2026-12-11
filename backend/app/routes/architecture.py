@@ -2,8 +2,7 @@
 import json
 from datetime import datetime
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from ..database.connection import get_db
+from ..database.repository import RecordRepository, get_repository
 from ..database.models import ArchitectureRecord
 from ..models.schemas import ArchitectureRequest, ArchitectureResponse
 from ..services.architecture_recommender import recommend_architecture
@@ -13,7 +12,7 @@ router = APIRouter(prefix="/architecture", tags=["Architecture"])
 
 
 @router.post("/recommend", response_model=ArchitectureResponse)
-def get_architecture_recommendation(req: ArchitectureRequest, db: Session = Depends(get_db)) -> ArchitectureResponse:
+def get_architecture_recommendation(req: ArchitectureRequest, repo: RecordRepository = Depends(get_repository)) -> ArchitectureResponse:
     """Evaluates cloud requirements and returns comparative IaaS vs PaaS vs Serverless analysis."""
     result = recommend_architecture(req)
 
@@ -30,7 +29,6 @@ def get_architecture_recommendation(req: ArchitectureRequest, db: Session = Depe
         details=json.dumps(result.model_dump()),
         created_at=datetime.utcnow(),
     )
-    db.add(record)
-    db.commit()
+    repo.add(record)
 
     return result

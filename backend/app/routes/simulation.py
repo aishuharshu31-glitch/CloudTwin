@@ -2,8 +2,7 @@
 import json
 from datetime import datetime
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from ..database.connection import get_db
+from ..database.repository import RecordRepository, get_repository
 from ..database.models import SimulationRecord
 from ..models.schemas import SimulationRequest, SimulationResponse
 from ..services.simulation_engine import calculate_simulation
@@ -13,7 +12,7 @@ router = APIRouter(prefix="/simulation", tags=["Simulation"])
 
 
 @router.post("/run", response_model=SimulationResponse)
-def run_simulation(req: SimulationRequest, db: Session = Depends(get_db)) -> SimulationResponse:
+def run_simulation(req: SimulationRequest, repo: RecordRepository = Depends(get_repository)) -> SimulationResponse:
     """Executes deterministic workload simulation and optionally persists to SQLite."""
     result = calculate_simulation(req)
 
@@ -34,9 +33,7 @@ def run_simulation(req: SimulationRequest, db: Session = Depends(get_db)) -> Sim
             time_series_data=json.dumps([p.model_dump() for p in result.time_series]),
             created_at=datetime.utcnow(),
         )
-        db.add(record)
-        db.commit()
-        db.refresh(record)
+        record = repo.add(record)
         result.id = record.id
 
     return result

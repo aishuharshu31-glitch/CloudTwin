@@ -8,6 +8,7 @@ class SimulationRecord(Base):
     __tablename__ = "simulation_records"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    owner_sub = Column(String(128), nullable=True, index=True)
     name = Column(String(120), nullable=False, default="Simulation Run")
     profile = Column(String(50), nullable=False)
     virtual_users = Column(Integer, nullable=False)
@@ -28,6 +29,7 @@ class ArchitectureRecord(Base):
     __tablename__ = "architecture_records"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    owner_sub = Column(String(128), nullable=True, index=True)
     app_name = Column(String(120), nullable=False)
     app_type = Column(String(50), nullable=False)
     daily_users = Column(Integer, nullable=False)
@@ -44,6 +46,7 @@ class ScalingRecord(Base):
     __tablename__ = "scaling_records"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    owner_sub = Column(String(128), nullable=True, index=True)
     current_instances = Column(Integer, nullable=False)
     recommended_instances = Column(Integer, nullable=False)
     current_cpu = Column(Float, nullable=False)
@@ -59,6 +62,7 @@ class CostRecord(Base):
     __tablename__ = "cost_records"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    owner_sub = Column(String(128), nullable=True, index=True)
     title = Column(String(120), nullable=False)
     iaas_cost_usd = Column(Float, nullable=False)
     paas_cost_usd = Column(Float, nullable=False)
@@ -76,6 +80,7 @@ class FailureRecord(Base):
     __tablename__ = "failure_records"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    owner_sub = Column(String(128), nullable=True, index=True)
     scenario_type = Column(String(100), nullable=False)
     total_instances = Column(Integer, nullable=False)
     failed_instances = Column(Integer, nullable=False)
@@ -91,6 +96,7 @@ class MigrationRecord(Base):
     __tablename__ = "migration_records"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    owner_sub = Column(String(128), nullable=True, index=True)
     app_name = Column(String(120), nullable=False)
     architecture_style = Column(String(100), nullable=False)
     cloud_readiness_score = Column(Float, nullable=False)

@@ -2,8 +2,7 @@
 import json
 from datetime import datetime
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from ..database.connection import get_db
+from ..database.repository import RecordRepository, get_repository
 from ..database.models import MigrationRecord
 from ..models.schemas import MigrationRequest, MigrationResponse
 from ..services.migration_advisor import analyze_migration
@@ -13,7 +12,7 @@ router = APIRouter(prefix="/migration", tags=["Migration Advisor"])
 
 
 @router.post("/analyze", response_model=MigrationResponse)
-def analyze_application_migration(req: MigrationRequest, db: Session = Depends(get_db)) -> MigrationResponse:
+def analyze_application_migration(req: MigrationRequest, repo: RecordRepository = Depends(get_repository)) -> MigrationResponse:
     """Analyzes application readiness and maps it to the 6 Rs migration strategy."""
     result = analyze_migration(req)
 
@@ -26,7 +25,6 @@ def analyze_application_migration(req: MigrationRequest, db: Session = Depends(g
         details=json.dumps(result.model_dump()),
         created_at=datetime.utcnow(),
     )
-    db.add(record)
-    db.commit()
+    repo.add(record)
 
     return result

@@ -5,38 +5,36 @@ import os
 from datetime import datetime
 from typing import Dict, Any, List
 from fastapi import APIRouter, Depends
-from sqlalchemy import text
-from sqlalchemy.orm import Session
-from ..database.connection import get_db
+from ..database.repository import RecordRepository, get_public_repository, get_repository
 from ..database.models import SimulationRecord, ScalingRecord, CostRecord, FailureRecord
 from ..models.schemas import DashboardResponse, DashboardKPIs, DashboardAlert
 from ..services.cost_optimizer import estimate_cloud_cost
 from ..models.schemas import CostRequest
-from ..database.connection import engine
 
 
 router = APIRouter(tags=["Dashboard"])
+health_router = APIRouter(tags=["Health"])
 logger = logging.getLogger(__name__)
 
 
-@router.get("/health")
-def get_health() -> Dict[str, Any]:
+@health_router.get("/health", include_in_schema=False)
+def get_health(repo: RecordRepository = Depends(get_public_repository)) -> Dict[str, Any]:
     """Report API and database health based on a real connectivity check."""
     try:
-        with engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
+        _, database_engine = repo.check_health()
         database = "connected"
     except Exception:
         logger.exception("Database health check failed")
         database = "unavailable"
-    return {
+    result = {
         "status": "healthy" if database == "connected" else "degraded",
         "service": "CloudTwin API",
         "version": "1.0.0",
         "timestamp": datetime.utcnow().isoformat(),
-        "database": database,
-        "database_engine": engine.dialect.name,
     }
+    if os.getenv("APP_ENV", "local").strip().lower() not in {"production", "prod"} and not os.getenv("AWS_LAMBDA_FUNCTION_NAME"):
+        result.update({"database": database, "database_engine": database_engine if database == "connected" else "unknown"})
+    return result
 
 
 @router.get("/cloud/status")
@@ -45,7 +43,7 @@ def get_cloud_status() -> Dict[str, Any]:
     region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
     api_url = os.getenv("CLOUDTWIN_PUBLIC_API_URL")
     frontend_url = os.getenv("CLOUDTWIN_FRONTEND_URL")
-    table_name = os.getenv("CLOUDTWIN_DYNAMODB_TABLE")
+    adapter = os.getenv("CLOUDTWIN_DATABASE_ADAPTER", "sqlite").strip().lower()
     function_name = os.getenv("AWS_LAMBDA_FUNCTION_NAME")
     hosted = bool(function_name)
     return {
@@ -58,10 +56,10 @@ def get_cloud_status() -> Dict[str, Any]:
         "api_url": api_url,
         "frontend_url": frontend_url,
         "database": {
-            "adapter": engine.dialect.name,
-            "dynamodb_target_configured": bool(table_name),
-            "table_name": table_name,
-            "status": "DynamoDB adapter is not implemented; SQLAlchemy remains active" if table_name else "local SQLAlchemy database",
+            "adapter": adapter,
+            "dynamodb_target_configured": False,
+            "table_name": None,
+            "status": "DynamoDB adapter is not implemented" if adapter == "dynamodb" else "local SQLite repository",
         },
         "metrics": "unavailable until an authorized AWS metrics integration is configured",
         "source": "runtime environment configuration; no AWS API call was made",
@@ -69,15 +67,15 @@ def get_cloud_status() -> Dict[str, Any]:
 
 
 @router.get("/dashboard", response_model=DashboardResponse)
-def get_dashboard_data(db: Session = Depends(get_db)) -> DashboardResponse:
+def get_dashboard_data(repo: RecordRepository = Depends(get_repository)) -> DashboardResponse:
     """Aggregates real-time KPIs, historical trends, alerts, and optimization recommendations.
 
     Generates telemetry charts directly from persisted simulation time-series data.
     """
     # Fetch most recent simulation run
-    latest_sim = db.query(SimulationRecord).order_by(SimulationRecord.created_at.desc()).first()
-    recent_sims = db.query(SimulationRecord).order_by(SimulationRecord.created_at.desc()).limit(5).all()
-    latest_cost = db.query(CostRecord).order_by(CostRecord.created_at.desc()).first()
+    latest_sim = repo.latest(SimulationRecord)
+    recent_sims = repo.list_recent(SimulationRecord, 5)
+    latest_cost = repo.latest(CostRecord)
 
     # Determine data source and baseline values
     if latest_sim:

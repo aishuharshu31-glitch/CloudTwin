@@ -15,6 +15,7 @@ import AwsCloudCenterPage from './pages/AwsCloudCenterPage';
 import SettingsPage from './pages/SettingsPage';
 import { fetchHealth, runSimulation } from './services/api';
 import { ToastProvider, useToast } from './components/ToastContext';
+import AuthGate from './components/AuthGate';
 
 function AppShell() {
   const notify=useToast();
@@ -67,4 +68,4 @@ function AppShell() {
   </div>;
 }
 
-export default function App(){return <ToastProvider><AppShell/></ToastProvider>;}
+export default function App(){return <AuthGate><ToastProvider><AppShell/></ToastProvider></AuthGate>;}

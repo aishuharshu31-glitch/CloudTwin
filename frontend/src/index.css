@@ -110,3 +110,15 @@ html[data-contrast="high"] { filter: contrast(1.16); }
 .history-search input { width: 100%; border: 0; outline: 0; color: #dce6f1; background: transparent; font-size: 10px; }
 @media(max-width:720px) { .overview-signal-grid { grid-template-columns: 1fr; } }
 @media(max-width:720px) { .history-actions { width: 100%; justify-content: stretch; }.history-search { width: 100%; flex: 1 1 100%; }.history-actions .secondary-button { flex: 1; } }
+/* Optional Cognito sign-in surface; local mode does not render it. */
+.auth-gate{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 10%,rgba(22,78,99,.25),transparent 45%),#080d17;color:#e8eef6}
+.auth-card{width:min(100%,430px);padding:36px;border:1px solid rgba(123,155,184,.22);border-radius:18px;background:rgba(15,23,38,.96);box-shadow:0 24px 80px rgba(0,0,0,.35)}
+.auth-mark{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:rgba(6,182,212,.13);color:#67e8f9;font-weight:800;letter-spacing:.04em}
+.auth-eyebrow{margin:24px 0 8px;color:#67e8f9;font-size:11px;font-weight:700;letter-spacing:.14em}
+.auth-card h1{margin:0;font-size:26px;font-weight:700;color:#f8fafc}
+.auth-copy,.auth-footnote{color:#94a3b8;font-size:14px;line-height:1.6}
+.auth-primary{width:100%;margin-top:16px;padding:12px 16px;border:0;border-radius:10px;background:#0891b2;color:white;font-weight:700;cursor:pointer}
+.auth-primary:disabled{opacity:.55;cursor:wait}
+.auth-error{margin-top:14px;padding:11px 12px;border:1px solid rgba(251,113,133,.35);border-radius:9px;background:rgba(159,18,57,.14);color:#fecdd3;font-size:13px}
+.auth-footnote{margin:18px 0 0;font-size:12px}
+.auth-session-control{position:fixed;z-index:80;right:16px;top:14px;padding:7px 11px;border:1px solid rgba(148,163,184,.3);border-radius:8px;background:#101827;color:#cbd5e1;font-size:12px;cursor:pointer}

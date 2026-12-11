@@ -2,8 +2,7 @@
 import json
 from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
-from ..database.connection import get_db
+from ..database.repository import RecordRepository, get_repository
 from ..database.models import (
     SimulationRecord,
     ArchitectureRecord,
@@ -20,13 +19,13 @@ router = APIRouter(prefix="/history", tags=["History"])
 @router.get("")
 def list_history(
     module: Optional[str] = Query(None, description="simulation, architecture, scaling, cost, failure, migration"),
-    db: Session = Depends(get_db)
+    repo: RecordRepository = Depends(get_repository)
 ) -> List[Dict[str, Any]]:
     """Retrieves consolidated historical timeline across all platform modules."""
     items: List[Dict[str, Any]] = []
 
     if not module or module == "simulation":
-        sims = db.query(SimulationRecord).order_by(SimulationRecord.created_at.desc()).limit(20).all()
+        sims = repo.list_recent(SimulationRecord, 20)
         for s in sims:
             items.append({
                 "id": s.id,
@@ -40,7 +39,7 @@ def list_history(
             })
 
     if not module or module == "architecture":
-        archs = db.query(ArchitectureRecord).order_by(ArchitectureRecord.created_at.desc()).limit(20).all()
+        archs = repo.list_recent(ArchitectureRecord, 20)
         for a in archs:
             items.append({
                 "id": a.id,
@@ -54,7 +53,7 @@ def list_history(
             })
 
     if not module or module == "scaling":
-        scalings = db.query(ScalingRecord).order_by(ScalingRecord.created_at.desc()).limit(20).all()
+        scalings = repo.list_recent(ScalingRecord, 20)
         for sc in scalings:
             items.append({
                 "id": sc.id,
@@ -68,7 +67,7 @@ def list_history(
             })
 
     if not module or module == "cost":
-        costs = db.query(CostRecord).order_by(CostRecord.created_at.desc()).limit(20).all()
+        costs = repo.list_recent(CostRecord, 20)
         for c in costs:
             items.append({
                 "id": c.id,
@@ -82,7 +81,7 @@ def list_history(
             })
 
     if not module or module == "failure":
-        failures = db.query(FailureRecord).order_by(FailureRecord.created_at.desc()).limit(20).all()
+        failures = repo.list_recent(FailureRecord, 20)
         for f in failures:
             items.append({
                 "id": f.id,
@@ -96,7 +95,7 @@ def list_history(
             })
 
     if not module or module == "migration":
-        migs = db.query(MigrationRecord).order_by(MigrationRecord.created_at.desc()).limit(20).all()
+        migs = repo.list_recent(MigrationRecord, 20)
         for m in migs:
             items.append({
                 "id": m.id,
@@ -115,10 +114,10 @@ def list_history(
 
 
 @router.get("/{module}/{item_id}")
-def get_history_detail(module: str, item_id: int, db: Session = Depends(get_db)) -> Dict[str, Any]:
+def get_history_detail(module: str, item_id: int, repo: RecordRepository = Depends(get_repository)) -> Dict[str, Any]:
     """Retrieves full serialized payload of any saved historical scenario."""
     if module == "simulation":
-        rec = db.query(SimulationRecord).filter(SimulationRecord.id == item_id).first()
+        rec = repo.get(SimulationRecord, item_id)
         if not rec:
             raise HTTPException(status_code=404, detail="Simulation record not found")
         return {
@@ -138,7 +137,7 @@ def get_history_detail(module: str, item_id: int, db: Session = Depends(get_db))
             "created_at": rec.created_at.isoformat() if rec.created_at else "",
         }
     elif module == "architecture":
-        rec = db.query(ArchitectureRecord).filter(ArchitectureRecord.id == item_id).first()
+        rec = repo.get(ArchitectureRecord, item_id)
         if not rec:
             raise HTTPException(status_code=404, detail="Architecture record not found")
         return {
@@ -150,7 +149,7 @@ def get_history_detail(module: str, item_id: int, db: Session = Depends(get_db))
             "created_at": rec.created_at.isoformat() if rec.created_at else "",
         }
     elif module == "scaling":
-        rec = db.query(ScalingRecord).filter(ScalingRecord.id == item_id).first()
+        rec = repo.get(ScalingRecord, item_id)
         if not rec:
             raise HTTPException(status_code=404, detail="Scaling record not found")
         return {
@@ -163,7 +162,7 @@ def get_history_detail(module: str, item_id: int, db: Session = Depends(get_db))
             "created_at": rec.created_at.isoformat() if rec.created_at else "",
         }
     elif module == "cost":
-        rec = db.query(CostRecord).filter(CostRecord.id == item_id).first()
+        rec = repo.get(CostRecord, item_id)
         if not rec:
             raise HTTPException(status_code=404, detail="Cost record not found")
         return {
@@ -177,7 +176,7 @@ def get_history_detail(module: str, item_id: int, db: Session = Depends(get_db))
             "created_at": rec.created_at.isoformat() if rec.created_at else "",
         }
     elif module == "failure":
-        rec = db.query(FailureRecord).filter(FailureRecord.id == item_id).first()
+        rec = repo.get(FailureRecord, item_id)
         if not rec:
             raise HTTPException(status_code=404, detail="Failure record not found")
         return {
@@ -191,7 +190,7 @@ def get_history_detail(module: str, item_id: int, db: Session = Depends(get_db))
             "created_at": rec.created_at.isoformat() if rec.created_at else "",
         }
     elif module == "migration":
-        rec = db.query(MigrationRecord).filter(MigrationRecord.id == item_id).first()
+        rec = repo.get(MigrationRecord, item_id)
         if not rec:
             raise HTTPException(status_code=404, detail="Migration record not found")
         return {
@@ -208,8 +207,8 @@ def get_history_detail(module: str, item_id: int, db: Session = Depends(get_db))
 
 
 @router.delete("/{module}/{item_id}")
-def delete_history_item(module: str, item_id: int, db: Session = Depends(get_db)) -> Dict[str, str]:
-    """Deletes an item from SQLite history."""
+def delete_history_item(module: str, item_id: int, repo: RecordRepository = Depends(get_repository)) -> Dict[str, str]:
+    """Deletes an item from the configured persistence adapter."""
     model_map = {
         "simulation": SimulationRecord,
         "architecture": ArchitectureRecord,
@@ -222,10 +221,6 @@ def delete_history_item(module: str, item_id: int, db: Session = Depends(get_db)
     if not model:
         raise HTTPException(status_code=400, detail="Invalid module")
 
-    rec = db.query(model).filter(model.id == item_id).first()
-    if not rec:
+    if not repo.delete(model, item_id):
         raise HTTPException(status_code=404, detail="Item not found")
-
-    db.delete(rec)
-    db.commit()
     return {"message": f"Successfully deleted {module} record #{item_id}"}

@@ -1,105 +1,68 @@
+import { getAccessToken } from './auth';
+
 /**
- * CloudTwin Frontend API Client
- * Interfaces with FastAPI backend at /api
+ * CloudTwin API client.
+ *
+ * Set VITE_API_BASE_URL to the backend origin plus `/api` for a deployed frontend,
+ * for example `https://api.example.invalid/api`. Local development defaults to
+ * same-origin `/api`, which Vite proxies to FastAPI on 127.0.0.1:8000.
  */
+const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+export const API_BASE_URL = (configuredBaseUrl || '/api').replace(/\/+$/, '');
 
-const BASE_URL = '/api';
+async function request(path, options = {}) {
+  let response;
+  try {
+    const accessToken = getAccessToken();
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers: {
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...options.headers,
+      },
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'Network request failed';
+    throw new Error(`CloudTwin API is unreachable at ${API_BASE_URL}. Check the backend URL and network connection. (${detail})`);
+  }
 
-export async function fetchHealth() {
-  const res = await fetch(`${BASE_URL}/health`);
-  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
+  const contentType = response.headers.get('content-type') || '';
+  const payload = contentType.includes('application/json')
+    ? await response.json().catch(() => null)
+    : await response.text().catch(() => '');
+
+  if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event('cloudtwin:auth-required'));
+    const detail = typeof payload === 'string'
+      ? payload
+      : payload?.detail || payload?.message || response.statusText;
+    throw new Error(`CloudTwin API request failed (${response.status}): ${detail || 'Unexpected response'}`);
+  }
+  return payload;
 }
 
-export async function fetchCloudStatus() {
-  const res = await fetch(`${BASE_URL}/cloud/status`);
-  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
+function post(path, value) {
+  return request(path, { method: 'POST', body: JSON.stringify(value) });
 }
 
-export async function fetchDashboard() {
-  const res = await fetch(`${BASE_URL}/dashboard`);
-  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
+export const fetchHealth = () => request('/health');
+export const fetchCloudStatus = () => request('/cloud/status');
+export const fetchDashboard = () => request('/dashboard');
+export const runSimulation = (config) => post('/simulation/run', config);
+export const recommendArchitecture = (requirements) => post('/architecture/recommend', requirements);
+export const evaluateAutoScaling = (scalingParams) => post('/scaling/recommend', scalingParams);
+export const estimateCost = (costParams) => post('/cost/estimate', costParams);
+export const simulateFailure = (failureParams) => post('/failure/simulate', failureParams);
+export const analyzeMigration = (migrationParams) => post('/migration/analyze', migrationParams);
+
+export function fetchHistory(module = null) {
+  const query = module ? `?${new URLSearchParams({ module })}` : '';
+  return request(`/history${query}`);
 }
 
-export async function runSimulation(config) {
-  const res = await fetch(`${BASE_URL}/simulation/run`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(config),
-  });
-  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
-}
+export const fetchHistoryDetail = (module, id) =>
+  request(`/history/${encodeURIComponent(module)}/${encodeURIComponent(id)}`);
 
-export async function recommendArchitecture(requirements) {
-  const res = await fetch(`${BASE_URL}/architecture/recommend`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(requirements),
-  });
-  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
-}
-
-export async function evaluateAutoScaling(scalingParams) {
-  const res = await fetch(`${BASE_URL}/scaling/recommend`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(scalingParams),
-  });
-  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
-}
-
-export async function estimateCost(costParams) {
-  const res = await fetch(`${BASE_URL}/cost/estimate`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(costParams),
-  });
-  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
-}
-
-export async function simulateFailure(failureParams) {
-  const res = await fetch(`${BASE_URL}/failure/simulate`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(failureParams),
-  });
-  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
-}
-
-export async function analyzeMigration(migrationParams) {
-  const res = await fetch(`${BASE_URL}/migration/analyze`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(migrationParams),
-  });
-  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
-}
-
-export async function fetchHistory(module = null) {
-  const url = module ? `${BASE_URL}/history?module=${module}` : `${BASE_URL}/history`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
-}
-
-export async function fetchHistoryDetail(module, id) {
-  const res = await fetch(`${BASE_URL}/history/${module}/${id}`);
-  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
-}
-
-export async function deleteHistoryItem(module, id) {
-  const res = await fetch(`${BASE_URL}/history/${module}/${id}`, {
-    method: 'DELETE',
-  });
-  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
-}
+export const deleteHistoryItem = (module, id) =>
+  request(`/history/${encodeURIComponent(module)}/${encodeURIComponent(id)}`, { method: 'DELETE' });

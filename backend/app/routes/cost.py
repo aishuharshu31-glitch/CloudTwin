@@ -2,8 +2,7 @@
 import json
 from datetime import datetime
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from ..database.connection import get_db
+from ..database.repository import RecordRepository, get_repository
 from ..database.models import CostRecord
 from ..models.schemas import CostRequest, CostResponse
 from ..services.cost_optimizer import estimate_cloud_cost
@@ -13,7 +12,7 @@ router = APIRouter(prefix="/cost", tags=["Cost Optimizer"])
 
 
 @router.post("/estimate", response_model=CostResponse)
-def estimate_cost(req: CostRequest, db: Session = Depends(get_db)) -> CostResponse:
+def estimate_cost(req: CostRequest, repo: RecordRepository = Depends(get_repository)) -> CostResponse:
     """Calculates granular multi-cloud cost models for IaaS, PaaS, and Serverless."""
     result = estimate_cloud_cost(req)
 
@@ -31,7 +30,6 @@ def estimate_cost(req: CostRequest, db: Session = Depends(get_db)) -> CostRespon
         breakdown_json=json.dumps([item.model_dump() for item in result.breakdown]),
         created_at=datetime.utcnow(),
     )
-    db.add(record)
-    db.commit()
+    repo.add(record)
 
     return result
