@@ -1,0 +1,64 @@
+
+name: Build CloudTwin Lambda Package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout CloudTwin
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build and verify Lambda package
+        run: |
+          set -euxo pipefail
+
+          BUILD_DIR="$RUNNER_TEMP/cloudtwin-lambda"
+          OUTPUT="$GITHUB_WORKSPACE/backend/dist/cloudtwin-lambda-arm64.zip"
+
+          mkdir -p "$BUILD_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/backend/dist"
+
+          python -m pip install --upgrade pip
+
+          python -m pip install \
+            --platform manylinux2014_aarch64 \
+            --implementation cp \
+            --python-version 3.12 \
+            --only-binary=:all: \
+            --target "$BUILD_DIR" \
+            -r backend/requirements.txt
+
+          cp -a backend/app "$BUILD_DIR/app"
+
+          test -f "$BUILD_DIR/app/lambda_handler.py"
+          test -d "$BUILD_DIR/mangum"
+          test -d "$BUILD_DIR/fastapi"
+
+          cd "$BUILD_DIR"
+          zip -qr "$OUTPUT" .
+
+          unzip -l "$OUTPUT" | grep "app/lambda_handler.py"
+          unzip -l "$OUTPUT" | grep "mangum/"
+          unzip -l "$OUTPUT" | grep "fastapi/"
+
+          echo "Lambda package created and verified."
+          ls -lh "$OUTPUT"
+
+      - name: Upload Lambda artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudtwin-lambda-arm64
+          path: backend/dist/cloudtwin-lambda-arm64.zip
+          retention-days: 7
