@@ -1,0 +1,47 @@
+
+name: Build CloudTwin Lambda Package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout CloudTwin
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ARM64 Lambda dependencies
+        run: |
+          mkdir -p backend/dist/lambda_build
+          python -m pip install \
+            --platform manylinux2014_aarch64 \
+            --implementation cp \
+            --python-version 3.12 \
+            --only-binary=:all: \
+            --target backend/dist/lambda_build \
+            -r backend/requirements.txt
+
+      - name: Copy application
+        run: |
+          cp -r backend/app backend/dist/lambda_build/app
+
+      - name: Create Lambda ZIP
+        run: |
+          cd backend/dist/lambda_build
+          zip -r ../cloudtwin-lambda-arm64.zip .
+
+      - name: Upload Lambda artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudtwin-lambda-arm64
+          path: backend/dist/cloudtwin-lambda-arm64.zip
+          retention-days: 7
