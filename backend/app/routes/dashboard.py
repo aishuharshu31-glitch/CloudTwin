@@ -38,31 +38,55 @@ def get_health(repo: RecordRepository = Depends(get_public_repository)) -> Dict[
 
 
 @router.get("/cloud/status")
-def get_cloud_status() -> Dict[str, Any]:
-    """Return configured deployment metadata without implying live AWS connectivity."""
+def get_cloud_status(repo: RecordRepository = Depends(get_public_repository)) -> Dict[str, Any]:
+    """Return configured deployment metadata and real persistence check without inventing AWS telemetry."""
     region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
     api_url = os.getenv("CLOUDTWIN_PUBLIC_API_URL")
     frontend_url = os.getenv("CLOUDTWIN_FRONTEND_URL")
     adapter = os.getenv("CLOUDTWIN_DATABASE_ADAPTER", "sqlite").strip().lower()
+    table_name = os.getenv("DYNAMODB_TABLE_NAME") or None
     function_name = os.getenv("AWS_LAMBDA_FUNCTION_NAME")
     hosted = bool(function_name)
+
+    db_reachable = False
+    try:
+        db_reachable, _ = repo.check_health()
+    except Exception:
+        db_reachable = False
+
+    if adapter == "dynamodb":
+        db_status = (
+            f"DynamoDB table '{table_name}' reachable"
+            if db_reachable and table_name
+            else f"DynamoDB table '{table_name}' configured (unreachable)"
+            if table_name
+            else "DynamoDB table name not configured"
+        )
+    else:
+        db_status = "local SQLite repository"
+
     return {
         "provider": "AWS",
-        "connection": "unverified",
+        "connection": "verified_runtime" if (hosted and db_reachable) else "unverified",
         "region": region,
         "region_configured": bool(region),
         "runtime": "AWS Lambda" if hosted else "local process",
-        "backend_deployment": "running in Lambda" if hosted else "not deployed / local runtime",
+        "backend_deployment": f"running in Lambda ({function_name})" if hosted else "not deployed / local runtime",
         "api_url": api_url,
         "frontend_url": frontend_url,
         "database": {
             "adapter": adapter,
-            "dynamodb_target_configured": False,
-            "table_name": None,
-            "status": "DynamoDB adapter is not implemented" if adapter == "dynamodb" else "local SQLite repository",
+            "dynamodb_target_configured": adapter == "dynamodb" and bool(table_name),
+            "table_name": table_name if adapter == "dynamodb" else None,
+            "reachable": db_reachable,
+            "status": db_status,
         },
-        "metrics": "unavailable until an authorized AWS metrics integration is configured",
-        "source": "runtime environment configuration; no AWS API call was made",
+        "metrics": (
+            "CloudWatch Logs active on Lambda runtime; no browser-side AWS SDK telemetry"
+            if hosted
+            else "unavailable until deployed to AWS Lambda"
+        ),
+        "source": "live runtime configuration & database health check; no browser-side AWS credentials",
     }
 
 

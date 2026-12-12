@@ -4,9 +4,32 @@
 **Status:** Preparation complete where possible; **not deployed**. This is not AWS deployment approval.  
 **Target region:** `ap-south-1` (Mumbai)
 
+## Amplify frontend deployment checkpoint — 11 December 2026
+
+**Result: blocked before provisioning.**
+
+| Check | Verified result |
+|---|---|
+| Amplify build config | `amplify.yml` is present and specifies `frontend`, `npm ci`, `npm run build`, and `dist`. |
+| Local branch/commit | Local branch is `main`, commit `89c04b558a0c860b6ec802019cbf9b60b558852b`. |
+| GitHub `origin/main` | Read-only `git ls-remote` returned the same commit. This check did not push or change GitHub. |
+| AWS CLI | `aws` is not available on this machine's PATH; version could not be read. No AWS CLI command was run. |
+| AWS profile/caller/region | Not verified. No STS or config query was possible. User-provided profile `cloudtwin-operator`, IAM user ARN and region remain unverified in this environment. The earlier preflight reported root, so do not provision until the named operator profile is live-verified. |
+| Frontend Vite configuration | No `VITE_*` process variables were present; only `frontend/.env.example` exists among frontend `.env*` files. No API URL or Cognito values were invented. |
+| Local build | `npm.cmd run build` passed with Vite 5.4.21; 2,194 modules built. The 769.67 kB minified JS bundle triggers Vite's 500 kB advisory. |
+| Amplify/GitHub connection or AWS resources | None. No console authorization, app creation, branch creation, deployment, or backend deployment occurred. |
+
+AWS currently publishes an Amplify Basic plan at **$0/month** with bounded usage; its page says Basic content delivery pauses at the allowance rather than incurring an Amplify overage. The listed Basic allowances include 1 million CDN requests, 100 GB data transfer, and 5 vCPU-hours of compute. This is a public price-page estimate for Amplify only, not verification that this AWS account's Free Plan can use it. The account plan, feature eligibility, and spend controls remain unverified. Do not select Pro ($20/month) or Pro Plus ($45/month), enable paid services, or proceed if the console presents any charge or plan change. See [AWS Amplify pricing](https://aws.amazon.com/amplify/pricing/).
+
+The browser connection should use the AWS Amplify GitHub App and be restricted to **Only select repositories**, selecting CloudTwin only. This GitHub authorization was not started. AWS's documented Console flow redirects to GitHub for the account owner to authorize the app and repository installation: [Amplify GitHub access setup](https://docs.aws.amazon.com/amplify/hosting/userguide/setting-up-GitHub-access.html).
+
+The proposed Amplify IAM permissions are in [IAM_AMPLIFY_FRONTEND_POLICY_DRAFT.md](IAM_AMPLIFY_FRONTEND_POLICY_DRAFT.md). This is review-only, not attached, and has placeholders for the account and newly created Amplify app. It omits delete, IAM mutation, backend provisioning, custom domains, and `iam:PassRole`. Exact effective requirements and the tag-on-create behavior cannot be checked until an authorized operator session and the intended console flow are available. AWS's authorization reference identifies `CreateApp` and `ListApps` as actions without resource-level scoping; subsequent actions can be limited to app/branch/job ARNs and a CloudTwin project tag. No policy change was made.
+
+**Required before the next deployment step:** install/configure AWS CLI as needed, then verify `aws --profile cloudtwin-operator sts get-caller-identity` reports the approved non-root operator and verify `ap-south-1`; review current Amplify plan/Free Plan eligibility in the Billing/Amplify console; review and approve the narrowly scoped IAM draft (if not already authorized); explicitly approve creation of the Amplify app at the Basic $0 plan with spend controls; then complete the GitHub App installation for only this repository when prompted. Stop if any check returns AccessDenied or any plan/charge prompt differs from this approval. No administrator grant is appropriate.
+
 ## Decision
 
-Do not provision CloudTwin yet. The pasted deployment request identifies the existing AWS CLI principal as the AWS root user and forbids root provisioning. The current execution environment has no AWS CLI, so the current identity, IAM roles/policies, account eligibility, resources, and quotas could not be rechecked. The local IAM audit script is available for the owner to run manually with a non-root identity; no AWS command was executed in this preparation.
+Do not provision CloudTwin yet. The earlier preflight reported root, while the user now identifies a non-root operator profile; the profile could not be verified because the current execution environment has no AWS CLI. The identity, IAM permissions, account eligibility, resources, and quotas therefore remain unverified. No AWS command was executed in this deployment-preparation pass.
 
 The frontend build is prepared for Amplify. Local backend preparation now includes a repository abstraction with a tested SQLite adapter, additive owner-scoping schema migration, and read-only JSONL export. A local Cognito PKCE frontend flow and JWT access-token validation are also implemented and tested with locally generated tokens. These changes do **not** make the backend ready for Lambda: no durable production adapter or migration exists, and no actual Cognito/API Gateway configuration was created or verified. Production startup deliberately rejects SQLite and disabled authentication.
 

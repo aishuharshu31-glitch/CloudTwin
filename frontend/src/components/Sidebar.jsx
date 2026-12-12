@@ -1,4 +1,5 @@
 import React from 'react';
+import { isRemoteApi } from '../services/api';
 import { Activity, ArrowRightLeft, BarChart3, Cloud, CloudCog, DollarSign, History, Layers3, LayoutDashboard, Settings2, ShieldAlert, SlidersHorizontal, TrendingUp, Workflow, X } from 'lucide-react';
 
 const groups = [
@@ -30,7 +31,7 @@ export default function Sidebar({ activeTab, setActiveTab, backendHealthy, colla
         <button className="sidebar-mobile-close" onClick={onCloseMobile} aria-label="Close navigation"><X size={17}/></button>
       </div>
       <div className="sidebar-project">
-        <span className="project-indicator"/><span className="project-label">{collapsed ? 'S' : 'Sandbox environment'}</span><span className="project-chevron">⌄</span>
+        <span className="project-indicator"/><span className="project-label">{collapsed ? (isRemoteApi ? 'P' : 'S') : (isRemoteApi ? 'Production · ap-south-1' : 'Sandbox environment')}</span><span className="project-chevron">⌄</span>
       </div>
       <nav className="sidebar-nav">
         {groups.map((group) => <div className="nav-group" key={group.label}>
@@ -42,7 +43,7 @@ export default function Sidebar({ activeTab, setActiveTab, backendHealthy, colla
       </nav>
       <div className="sidebar-footer">
         <div className="sidebar-health-dot" data-healthy={backendHealthy}/>
-        {!collapsed && <div className="sidebar-health-copy"><strong>{backendHealthy?'API reachable':'API unavailable'}</strong><span>Local development</span></div>}
+        {!collapsed && <div className="sidebar-health-copy"><strong>{backendHealthy?'API reachable':'API unavailable'}</strong><span>{isRemoteApi ? 'Amplify + API' : 'Local development'}</span></div>}
         {!collapsed && <span className="sidebar-status-pip">{backendHealthy?'OK':'!'}</span>}
       </div>
       <button className="sidebar-collapse-button" onClick={onToggleCollapsed} aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} title={collapsed?'Expand sidebar':'Collapse sidebar'}><SlidersHorizontal size={15}/>{!collapsed&&<span>Collapse sidebar</span>}</button>

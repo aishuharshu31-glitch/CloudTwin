@@ -70,14 +70,19 @@ class RepositoryTests(unittest.TestCase):
         with self.assertRaises(RepositoryError):
             self.repo.list_recent(SimulationRecord, 5)
 
-    def test_runtime_refuses_production_sqlite_and_unimplemented_adapter(self):
+    def test_runtime_refuses_production_sqlite_and_misconfigured_adapter(self):
         from unittest.mock import patch
         with patch.dict("os.environ", {"APP_ENV": "production", "CLOUDTWIN_DATABASE_ADAPTER": "sqlite"}, clear=False):
             with self.assertRaisesRegex(RuntimeError, "not a durable Lambda datastore"):
                 validate_database_runtime()
-        with patch.dict("os.environ", {"APP_ENV": "local", "CLOUDTWIN_DATABASE_ADAPTER": "dynamodb"}, clear=False):
+        with patch.dict("os.environ", {"APP_ENV": "local", "CLOUDTWIN_DATABASE_ADAPTER": "unsupported"}, clear=False):
             with self.assertRaisesRegex(RuntimeError, "not implemented"):
                 validate_database_runtime()
+        with patch.dict("os.environ", {"APP_ENV": "production", "CLOUDTWIN_DATABASE_ADAPTER": "dynamodb", "DYNAMODB_TABLE_NAME": ""}, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "DYNAMODB_TABLE_NAME is required"):
+                validate_database_runtime()
+        with patch.dict("os.environ", {"APP_ENV": "production", "CLOUDTWIN_DATABASE_ADAPTER": "dynamodb", "DYNAMODB_TABLE_NAME": "cloudtwin-records", "AWS_REGION": "ap-south-1"}, clear=False):
+            validate_database_runtime()
 
     def test_read_only_jsonl_export_dry_run_and_no_overwrite(self):
         self.repo.add(make_simulation("exported record"))

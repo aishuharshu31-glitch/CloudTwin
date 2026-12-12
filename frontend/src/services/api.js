@@ -9,6 +9,7 @@ import { getAccessToken } from './auth';
  */
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 export const API_BASE_URL = (configuredBaseUrl || '/api').replace(/\/+$/, '');
+export const isRemoteApi = API_BASE_URL.startsWith('https://');
 
 async function request(path, options = {}) {
   let response;

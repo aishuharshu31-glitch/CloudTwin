@@ -13,7 +13,7 @@ import MigrationAdvisorPage from './pages/MigrationAdvisorPage';
 import HistoryPage from './pages/HistoryPage';
 import AwsCloudCenterPage from './pages/AwsCloudCenterPage';
 import SettingsPage from './pages/SettingsPage';
-import { fetchHealth, runSimulation } from './services/api';
+import { fetchHealth, isRemoteApi, runSimulation } from './services/api';
 import { ToastProvider, useToast } from './components/ToastContext';
 import AuthGate from './components/AuthGate';
 
@@ -39,7 +39,7 @@ function AppShell() {
   const toggleCollapsed=()=>setSidebarCollapsed((current)=>{const next=!current;localStorage.setItem('cloudtwin.sidebarCollapsed',String(next));return next;});
   const quickSimulate=async()=>{
     try{setIsSimulating(true);await runSimulation({profile:'spike',virtual_users:900,request_rate:2.2,duration_seconds:20,server_instances:3,instance_type:'standard_2vcpu_4gb',save_to_history:true});setRefreshTrigger((value)=>value+1);setActiveTab('dashboard');notify('Quick workload simulation completed and saved.', 'success');}
-    catch{notify('Quick simulation failed. Check that the local FastAPI backend is running.', 'error');}
+    catch{notify(isRemoteApi ? 'Quick simulation failed. The production API rejected the request or the session expired.' : 'Quick simulation failed. Check that the local FastAPI backend is running.', 'error');}
     finally{setIsSimulating(false);}
   };
   const openTraffic=(config)=>{setInitialTrafficConfig(config);setActiveTab('simulation');};
@@ -63,7 +63,7 @@ function AppShell() {
         {activeTab==='history'&&<HistoryPage/>}
         {activeTab==='settings'&&<SettingsPage currency={currency} setCurrency={(value)=>{setCurrency(value);localStorage.setItem('cloudtwin.currency',value);}} contrastMode={contrastMode} setContrastMode={setContrastMode} backendHealthy={backendHealthy} healthInfo={healthInfo}/>}
       </main>
-      <footer className="app-footer"><span>CloudTwin · Local virtual environment</span><span><span className="simulated-footer-dot"/>Simulation data is modeled, not AWS telemetry</span></footer>
+      <footer className="app-footer"><span>{isRemoteApi ? 'CloudTwin · AWS ap-south-1' : 'CloudTwin · Local virtual environment'}</span><span><span className="simulated-footer-dot"/>Simulation data is modeled, not AWS telemetry</span></footer>
     </div>
   </div>;
 }

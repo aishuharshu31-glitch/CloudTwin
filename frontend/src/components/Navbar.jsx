@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { isRemoteApi } from '../services/api';
 import { ArrowUpRight, Bell, Contrast, Menu, Play, Search } from 'lucide-react';
 
 const pages = [
@@ -32,7 +33,7 @@ export default function Navbar({ activeTab, currency, setCurrency, onQuickSimula
         {searchOpen&&<div className="search-popover">{matches.map((page)=><button key={page.id} onClick={()=>choosePage(page.id)}><span>{page.label}</span><small>{page.group}</small><ArrowUpRight size={14}/></button>)}{matches.length===0&&<div className="search-no-results">No matching pages</div>}</div>}
       </div>
       <div className="topbar-status"><span className={`status-indicator ${backendHealthy?'is-ok':'is-down'}`}/><span>{backendHealthy?'API online':'API offline'}</span></div>
-      <button className="provider-pill" onClick={()=>choosePage('aws')} title="AWS is not connected in the local application"><span className="provider-pill-dot"/>AWS unverified</button>
+      <button className="provider-pill" onClick={()=>choosePage('aws')} title={isRemoteApi ? 'Open AWS Cloud Center for the configured deployment' : 'AWS is not connected in the local application'}><span className="provider-pill-dot"/>{isRemoteApi ? 'AWS ap-south-1' : 'AWS unverified'}</button>
       <div className="currency-switch" role="group" aria-label="Cost display currency"><button className={currency==='USD'?'is-active':''} onClick={()=>setCurrency('USD')}>USD</button><button className={currency==='INR'?'is-active':''} onClick={()=>setCurrency('INR')}>INR</button></div>
       <button className={`topbar-icon ${contrastMode==='high'?'is-toggled':''}`} onClick={onToggleContrast} title={contrastMode==='high'?'Disable high contrast':'Enable high contrast'} aria-label="Toggle high contrast"><Contrast size={17}/></button>
       <button className="activity-shortcut" onClick={()=>choosePage('history')} title="Open activity history"><Bell size={16}/></button>

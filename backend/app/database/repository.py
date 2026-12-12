@@ -1,11 +1,11 @@
 """Persistence boundary for CloudTwin records.
 
-SQLite/SQLAlchemy is the only implemented adapter. A future DynamoDB adapter must
-implement these operations using explicit access patterns; this module does not
-claim DynamoDB integration.
+Supports local SQLite/SQLAlchemy development and serverless Amazon DynamoDB
+single-table persistence with per-owner isolation.
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Protocol, TypeVar
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from fastapi import Depends
 
 from .connection import SessionLocal
+from .dynamodb_repository import DynamoDbRepository
 from ..security.auth import require_authenticated_user
 
 Record = TypeVar("Record")
@@ -100,19 +101,40 @@ class SqlAlchemyRepository:
         finally:
             self._session.rollback()
 
+def _dynamodb_config() -> tuple[str, str]:
+    table_name = os.getenv("DYNAMODB_TABLE_NAME", "").strip()
+    region = (os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "").strip()
+    if not table_name:
+        raise RuntimeError("DYNAMODB_TABLE_NAME is required when CLOUDTWIN_DATABASE_ADAPTER=dynamodb")
+    if not region:
+        raise RuntimeError("AWS_REGION is required when CLOUDTWIN_DATABASE_ADAPTER=dynamodb")
+    return table_name, region
+
+
 def get_repository(principal: dict | None = Depends(require_authenticated_user)):
     """FastAPI dependency yielding a request-scoped repository adapter."""
-    if _configured_adapter() != "sqlite":
-        raise RuntimeError("Only the SQLite repository is implemented; configure no other adapter yet.")
+    adapter = _configured_adapter()
+    owner_sub = principal.get("sub") if principal else None
+    if adapter == "dynamodb":
+        table_name, region = _dynamodb_config()
+        yield DynamoDbRepository(table_name=table_name, owner_sub=owner_sub, region_name=region)
+        return
+    if adapter != "sqlite":
+        raise RuntimeError(f"Unsupported database adapter '{adapter}'. Use 'sqlite' or 'dynamodb'.")
     session = SessionLocal()
     try:
-        yield SqlAlchemyRepository(session, owner_sub=principal.get("sub") if principal else None)
+        yield SqlAlchemyRepository(session, owner_sub=owner_sub)
     finally:
         session.close()
 
 
 def get_public_repository():
     """Repository for the public health probe; it never reads user records."""
+    adapter = _configured_adapter()
+    if adapter == "dynamodb":
+        table_name, region = _dynamodb_config()
+        yield DynamoDbRepository(table_name=table_name, owner_sub=None, region_name=region)
+        return
     session = SessionLocal()
     try:
         yield SqlAlchemyRepository(session)
@@ -121,25 +143,24 @@ def get_public_repository():
 
 
 def _configured_adapter() -> str:
-    import os
-
     return os.getenv("CLOUDTWIN_DATABASE_ADAPTER", "sqlite").strip().lower()
 
 
 def validate_database_runtime() -> None:
-    """Prevent accidental production use of ephemeral SQLite or an unimplemented adapter."""
-    import os
-
+    """Prevent accidental production use of ephemeral SQLite or misconfigured adapters."""
     adapter = _configured_adapter()
     in_lambda = bool(os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
     environment = os.getenv("APP_ENV", "local").strip().lower()
-    if adapter != "sqlite":
+    if adapter not in {"sqlite", "dynamodb"}:
         raise RuntimeError(
-            f"Database adapter '{adapter}' is not implemented. Only sqlite is currently available."
+            f"Database adapter '{adapter}' is not implemented. Use 'sqlite' or 'dynamodb'."
         )
+    if adapter == "dynamodb":
+        _dynamodb_config()
+        return
     if in_lambda or environment in {"production", "prod"}:
         raise RuntimeError(
             "CloudTwin production persistence is not ready: the configured SQLite database "
-            "is not a durable Lambda datastore. Implement and configure a persistent adapter first."
+            "is not a durable Lambda datastore. Configure CLOUDTWIN_DATABASE_ADAPTER=dynamodb."
         )
 

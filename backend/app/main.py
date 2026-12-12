@@ -34,18 +34,22 @@ logger = logging.getLogger("cloudtwin")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initializes tables and seeds demo data on application startup."""
+    """Validates security/database configuration and initializes local SQLite when selected."""
     validate_auth_runtime()
     validate_database_runtime()
-    logger.info("Initializing the configured local database...")
-    init_db()
-    if os.getenv("SEED_DEMO_DATA", "true").strip().lower() in {"1", "true", "yes"}:
-        db = SessionLocal()
-        try:
-            logger.info("Verifying and seeding initial baseline data if needed...")
-            seed_sample_data_if_empty(db)
-        finally:
-            db.close()
+    adapter = os.getenv("CLOUDTWIN_DATABASE_ADAPTER", "sqlite").strip().lower()
+    if adapter == "sqlite":
+        logger.info("Initializing the configured local SQLite database...")
+        init_db()
+        if os.getenv("SEED_DEMO_DATA", "true").strip().lower() in {"1", "true", "yes"}:
+            db = SessionLocal()
+            try:
+                logger.info("Verifying and seeding initial baseline data if needed...")
+                seed_sample_data_if_empty(db)
+            finally:
+                db.close()
+    else:
+        logger.info("CloudTwin using %s persistence adapter.", adapter)
     logger.info("CloudTwin backend successfully started.")
     yield
     logger.info("CloudTwin backend shutting down.")

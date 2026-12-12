@@ -1,0 +1,361 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  CloudTwin serverless backend stack (ap-south-1):
+  Supports ApiMode=HttpApi (API Gateway HTTP API + Cognito JWT Authorizer) or
+  ApiMode=FunctionUrl (Lambda Function URL fallback with FastAPI Cognito RS256 auth).
+  Pairs with Lambda (arm64, 512 MB, 15s), DynamoDB single-table persistence,
+  Cognito LITE User Pool (PKCE), and 7-day CloudWatch Log retention.
+  Zero VPC, zero NAT, zero RDS, zero EC2, zero PITR, zero provisioned concurrency.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: Production
+    AllowedValues: [Production, Demo]
+  ApiMode:
+    Type: String
+    Default: HttpApi
+    AllowedValues: [HttpApi, FunctionUrl]
+    Description: HttpApi (API Gateway HTTP API + edge JWT authorizer) or FunctionUrl (zero gateway fee fallback)
+  FrontendOrigin:
+    Type: String
+    Description: Exact HTTPS origin of the Amplify Hosting app (no trailing slash), e.g. https://main.d12345.amplifyapp.com
+  CognitoDomainPrefix:
+    Type: String
+    Description: Globally unique lowercase prefix for Cognito Hosted UI domain
+    AllowedPattern: '^[a-z0-9-]+$'
+  DynamoBillingMode:
+    Type: String
+    Default: PROVISIONED
+    AllowedValues: [PROVISIONED, PAY_PER_REQUEST]
+    Description: PROVISIONED (5 RCU/5 WCU table + 5/5 GSI1 fits within 25 Always Free) or PAY_PER_REQUEST
+  LambdaCodeS3Bucket:
+    Type: String
+    Description: S3 bucket containing the packaged Lambda zip artifact
+  LambdaCodeS3Key:
+    Type: String
+    Default: cloudtwin/lambda-package.zip
+    Description: S3 object key of the packaged Lambda zip artifact
+
+Conditions:
+  UseProvisionedCapacity: !Equals [!Ref DynamoBillingMode, PROVISIONED]
+  UseHttpApi: !Equals [!Ref ApiMode, HttpApi]
+  UseFunctionUrl: !Equals [!Ref ApiMode, FunctionUrl]
+
+Resources:
+  CloudTwinRecordsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'cloudtwin-records-${EnvironmentName}'
+      BillingMode: !Ref DynamoBillingMode
+      ProvisionedThroughput: !If
+        - UseProvisionedCapacity
+        - ReadCapacityUnits: 5
+          WriteCapacityUnits: 5
+        - !Ref AWS::NoValue
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+          ProvisionedThroughput: !If
+            - UseProvisionedCapacity
+            - ReadCapacityUnits: 5
+              WriteCapacityUnits: 5
+            - !Ref AWS::NoValue
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+      Tags:
+        - Key: Project
+          Value: CloudTwin
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  CloudTwinUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub 'cloudtwin-users-${EnvironmentName}'
+      UserPoolTier: LITE
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      MfaConfiguration: 'OFF'
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+      UserPoolTags:
+        Project: CloudTwin
+        Environment: !Ref EnvironmentName
+
+  CloudTwinUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref CognitoDomainPrefix
+      UserPoolId: !Ref CloudTwinUserPool
+
+  CloudTwinUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub 'cloudtwin-spa-${EnvironmentName}'
+      UserPoolId: !Ref CloudTwinUserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs:
+        - !Ref FrontendOrigin
+        - !Sub '${FrontendOrigin}/'
+      LogoutURLs:
+        - !Ref FrontendOrigin
+        - !Sub '${FrontendOrigin}/'
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 7
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+  CloudTwinApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/cloudtwin-api-${EnvironmentName}'
+      RetentionInDays: 7
+      Tags:
+        - Key: Project
+          Value: CloudTwin
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  CloudTwinLambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'CloudTwinLambdaExecutionRole-${EnvironmentName}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: CloudTwinLambdaDynamoAndLogs
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: TableScopedDynamoDbCrud
+                Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                  - dynamodb:DescribeTable
+                Resource:
+                  - !GetAtt CloudTwinRecordsTable.Arn
+                  - !Sub '${CloudTwinRecordsTable.Arn}/index/GSI1'
+              - Sid: FunctionScopedCloudWatchLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/cloudtwin-api-${EnvironmentName}:*'
+      Tags:
+        - Key: Project
+          Value: CloudTwin
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  CloudTwinApiFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: CloudTwinApiLogGroup
+    Properties:
+      FunctionName: !Sub 'cloudtwin-api-${EnvironmentName}'
+      Runtime: python3.12
+      Architectures: [arm64]
+      Code:
+        S3Bucket: !Ref LambdaCodeS3Bucket
+        S3Key: !Ref LambdaCodeS3Key
+      Handler: app.lambda_handler.handler
+      MemorySize: 512
+      Timeout: 15
+      Role: !GetAtt CloudTwinLambdaExecutionRole.Arn
+      Environment:
+        Variables:
+          APP_ENV: production
+          CLOUDTWIN_AUTH_MODE: cognito
+          CLOUDTWIN_DATABASE_ADAPTER: dynamodb
+          DYNAMODB_TABLE_NAME: !Ref CloudTwinRecordsTable
+          COGNITO_USER_POOL_ID: !Ref CloudTwinUserPool
+          COGNITO_APP_CLIENT_ID: !Ref CloudTwinUserPoolClient
+          CLOUDTWIN_FRONTEND_URL: !Ref FrontendOrigin
+          CORS_ORIGINS: !Ref FrontendOrigin
+          SEED_DEMO_DATA: 'false'
+      Tags:
+        - Key: Project
+          Value: CloudTwin
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  # ==================== Option A: API Gateway HTTP API ====================
+
+  CloudTwinHttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Condition: UseHttpApi
+    Properties:
+      Name: !Sub 'cloudtwin-http-api-${EnvironmentName}'
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref FrontendOrigin
+        AllowMethods:
+          - GET
+          - POST
+          - DELETE
+          - OPTIONS
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+        AllowCredentials: false
+      Tags:
+        Project: CloudTwin
+        Environment: !Ref EnvironmentName
+
+  CloudTwinHttpApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Condition: UseHttpApi
+    Properties:
+      ApiId: !Ref CloudTwinHttpApi
+      StageName: '$default'
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+      Tags:
+        Project: CloudTwin
+        Environment: !Ref EnvironmentName
+
+  CognitoJwtAuthorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Condition: UseHttpApi
+    Properties:
+      ApiId: !Ref CloudTwinHttpApi
+      AuthorizerType: JWT
+      Name: CognitoJwtAuthorizer
+      IdentitySource:
+        - '$request.header.Authorization'
+      JwtConfiguration:
+        Issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${CloudTwinUserPool}'
+        Audience:
+          - !Ref CloudTwinUserPoolClient
+
+  CloudTwinLambdaIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Condition: UseHttpApi
+    Properties:
+      ApiId: !Ref CloudTwinHttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${CloudTwinApiFunction.Arn}/invocations'
+      PayloadFormatVersion: '2.0'
+
+  CloudTwinPublicHealthRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Condition: UseHttpApi
+    Properties:
+      ApiId: !Ref CloudTwinHttpApi
+      RouteKey: 'GET /api/health'
+      AuthorizationType: NONE
+      Target: !Sub 'integrations/${CloudTwinLambdaIntegration}'
+
+  CloudTwinProtectedProxyRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Condition: UseHttpApi
+    Properties:
+      ApiId: !Ref CloudTwinHttpApi
+      RouteKey: 'ANY /api/{proxy+}'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref CognitoJwtAuthorizer
+      Target: !Sub 'integrations/${CloudTwinLambdaIntegration}'
+
+  CloudTwinHttpApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: UseHttpApi
+    Properties:
+      FunctionName: !Ref CloudTwinApiFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${CloudTwinHttpApi}/*'
+
+  # ==================== Option B: Lambda Function URL (Zero Gateway Fee Fallback) ====================
+
+  CloudTwinFunctionUrl:
+    Type: AWS::Lambda::Url
+    Condition: UseFunctionUrl
+    Properties:
+      TargetFunctionArn: !Ref CloudTwinApiFunction
+      AuthType: NONE
+
+  CloudTwinFunctionUrlPublicPermission:
+    Type: AWS::Lambda::Permission
+    Condition: UseFunctionUrl
+    Properties:
+      FunctionName: !Ref CloudTwinApiFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  CloudTwinFunctionUrlInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: UseFunctionUrl
+    Properties:
+      FunctionName: !Ref CloudTwinApiFunction
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  ApiBaseUrl:
+    Description: Set VITE_API_BASE_URL to this URL in Amplify Hosting
+    Value: !If
+      - UseHttpApi
+      - !Sub 'https://${CloudTwinHttpApi}.execute-api.${AWS::Region}.amazonaws.com/api'
+      - !Sub '${CloudTwinFunctionUrl.FunctionUrl}api'
+  HealthEndpointUrl:
+    Value: !If
+      - UseHttpApi
+      - !Sub 'https://${CloudTwinHttpApi}.execute-api.${AWS::Region}.amazonaws.com/api/health'
+      - !Sub '${CloudTwinFunctionUrl.FunctionUrl}api/health'
+  DynamoDbTableName:
+    Value: !Ref CloudTwinRecordsTable
+  LambdaFunctionName:
+    Value: !Ref CloudTwinApiFunction
+  LambdaExecutionRoleArn:
+    Value: !GetAtt CloudTwinLambdaExecutionRole.Arn
+  CognitoUserPoolId:
+    Value: !Ref CloudTwinUserPool
+  CognitoAppClientId:
+    Value: !Ref CloudTwinUserPoolClient
+  CognitoHostedUiDomain:
+    Value: !Sub 'https://${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com'
